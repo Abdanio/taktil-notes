@@ -29,6 +29,186 @@ function formatBytes(bytes?: number): string {
   return `${(bytes / Math.pow(1024, i)).toFixed(1)} ${sizes[i]}`
 }
 
+function renderReleaseHtmlNode(node: Node, key: string): React.ReactNode {
+  if (node.nodeType === Node.TEXT_NODE) {
+    const text = node.textContent ?? ''
+    return !text.trim() && /[\r\n]/.test(text) ? null : text.replace(/\s+/g, ' ')
+  }
+  if (node.nodeType !== Node.ELEMENT_NODE) return null
+
+  const element = node as Element
+  const tagName = element.tagName.toLowerCase()
+  if (['script', 'style', 'iframe', 'object', 'svg', 'img'].includes(tagName)) return null
+
+  const children = Array.from(element.childNodes).map((child, index) =>
+    renderReleaseHtmlNode(child, `${key}-${index}`)
+  )
+
+  switch (tagName) {
+    case 'h1':
+    case 'h2':
+    case 'h3':
+    case 'h4':
+      return (
+        <h4 key={key} className="font-editorial text-sm font-semibold text-ink-primary mt-2">
+          {children}
+        </h4>
+      )
+    case 'p':
+      return (
+        <p key={key} className="leading-relaxed">
+          {children}
+        </p>
+      )
+    case 'ul':
+      return (
+        <ul key={key} className="list-disc pl-5 space-y-0.5">
+          {children}
+        </ul>
+      )
+    case 'ol':
+      return (
+        <ol key={key} className="list-decimal pl-5 space-y-0.5">
+          {children}
+        </ol>
+      )
+    case 'li':
+      return <li key={key}>{children}</li>
+    case 'a':
+      return (
+        <span key={key} className="text-accent underline underline-offset-2">
+          {children}
+        </span>
+      )
+    case 'strong':
+    case 'b':
+      return <strong key={key}>{children}</strong>
+    case 'em':
+    case 'i':
+      return <em key={key}>{children}</em>
+    case 'code':
+      return (
+        <code key={key} className="rounded bg-paper-card px-1 font-mono text-[11px]">
+          {children}
+        </code>
+      )
+    case 'pre':
+      return (
+        <pre
+          key={key}
+          className="overflow-x-auto rounded-lg bg-paper-card p-2 font-mono text-[11px]"
+        >
+          {element.textContent}
+        </pre>
+      )
+    case 'br':
+      return <br key={key} />
+    case 'hr':
+      return <hr key={key} className="border-paper-border" />
+    case 'div':
+    case 'section':
+    case 'article':
+      return (
+        <div key={key} className="space-y-1">
+          {children}
+        </div>
+      )
+    default:
+      return <React.Fragment key={key}>{children}</React.Fragment>
+  }
+}
+
+function cleanMarkdownInline(text: string): string {
+  return text
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/__(.*?)__/g, '$1')
+    .replace(/[*_`]/g, '')
+}
+
+function renderMarkdownReleaseNotes(notes: string): React.ReactNode[] {
+  const elements: React.ReactNode[] = []
+  let listItems: string[] = []
+
+  const flushList = (): void => {
+    if (listItems.length === 0) return
+    elements.push(
+      <ul key={`list-${elements.length}`} className="list-disc pl-5 space-y-0.5">
+        {listItems.map((item, index) => (
+          <li key={index}>{cleanMarkdownInline(item)}</li>
+        ))}
+      </ul>
+    )
+    listItems = []
+  }
+
+  notes.split(/\r?\n/).forEach((line, index) => {
+    const trimmed = line.trim()
+    const heading = trimmed.match(/^#{1,4}\s+(.+)$/)
+    const listItem = trimmed.match(/^(?:[-*+]|\d+[.)])\s+(.+)$/)
+
+    if (listItem) {
+      listItems.push(listItem[1])
+      return
+    }
+
+    flushList()
+    if (!trimmed) return
+
+    if (heading) {
+      elements.push(
+        <h4 key={`heading-${index}`} className="font-editorial text-sm font-semibold text-ink-primary mt-2">
+          {cleanMarkdownInline(heading[1])}
+        </h4>
+      )
+      return
+    }
+
+    elements.push(
+      <p key={`paragraph-${index}`} className="leading-relaxed">
+        {cleanMarkdownInline(trimmed)}
+      </p>
+    )
+  })
+
+  flushList()
+  return elements
+}
+
+function ReleaseNotesPreview({ content }: { content?: string }): React.ReactElement {
+  const notes = content?.trim()
+  if (!notes) {
+    return (
+      <p className="text-ink-secondary leading-relaxed">
+        Pembaruan mencakup peningkatan performa, perbaikan bug, dan stabilitas aplikasi.
+      </p>
+    )
+  }
+
+  if (/<\/?[a-z][^>]*>/i.test(notes)) {
+    const parsedNotes = new DOMParser().parseFromString(notes, 'text/html')
+    return (
+      <div className="space-y-1">
+        {Array.from(parsedNotes.body.childNodes).map((node, index) =>
+          renderReleaseHtmlNode(node, `release-${index}`)
+        )}
+      </div>
+    )
+  }
+
+  return <div className="space-y-1">{renderMarkdownReleaseNotes(notes)}</div>
+}
+
+function updateErrorSummary(message?: string): string {
+  if (message && /\b404\b|not found/i.test(message)) {
+    return 'Berkas installer untuk versi ini tidak ditemukan di server. Silakan coba lagi setelah rilis diperbaiki.'
+  }
+  if (message && /ECONN|ENOTFOUND|ETIMEDOUT|network|timed out/i.test(message)) {
+    return 'Tidak dapat terhubung ke server pembaruan. Periksa koneksi internet lalu coba lagi.'
+  }
+  return 'Pembaruan tidak dapat diselesaikan saat ini. Silakan coba lagi atau lihat detail teknis.'
+}
+
 export const UpdateModal: React.FC<UpdateModalProps> = ({
   isOpen,
   onClose,
@@ -95,8 +275,8 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                   </span>
                 )}
               </div>
-              <div className="text-ink-secondary leading-relaxed whitespace-pre-line font-body text-xs">
-                {status.releaseNotes || 'Pembaruan mencakup peningkatan performa, perbaikan bug, dan stabilitas aplikasi.'}
+              <div className="text-ink-secondary font-body text-xs">
+                <ReleaseNotesPreview content={status.releaseNotes} />
               </div>
             </div>
 
@@ -249,13 +429,21 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                   Pemeriksaan Pembaruan Terkendala
                 </h3>
                 <p className="text-xs text-ink-secondary">
-                  Tidak dapat menghubungi server pembaruan saat ini.
+                  Terjadi kendala saat mengambil pembaruan.
                 </p>
               </div>
             </div>
 
-            <div className="rounded-xl bg-red-500/5 border border-red-500/20 p-3 text-xs text-red-600 font-mono break-all leading-relaxed">
-              {status.message || 'Koneksi terputus atau rilis belum dipublikasikan.'}
+            <div className="space-y-2 rounded-xl bg-red-500/5 border border-red-500/20 p-3 text-xs text-red-600 leading-relaxed">
+              <p>{updateErrorSummary(status.message)}</p>
+              {status.message && (
+                <details className="text-ink-muted">
+                  <summary className="cursor-pointer select-none">Lihat detail teknis</summary>
+                  <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-all font-mono text-[11px]">
+                    {status.message}
+                  </pre>
+                </details>
+              )}
             </div>
 
             <div className="flex items-center gap-2 pt-2">

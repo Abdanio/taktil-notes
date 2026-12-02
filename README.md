@@ -162,7 +162,7 @@ npm run build
 
 ### Automatic GitHub Releases
 
-The release workflow runs on pushes to `main` and builds Windows installers. To publish a production release, update the version and lockfile (for example, run `npm version 1.6.0 --no-git-tag-version`) and push that change to `main`. The workflow creates the matching `v<version>` tag, builds the installer, and publishes the GitHub Release with the updater manifest and blockmaps.
+The release workflow runs on pushes to `main` and builds Windows installers. To publish a production release, update the version and lockfile (for example, run `npm version 1.6.0 --no-git-tag-version`) and push that change to `main`. The workflow creates the matching `v<version>` tag, builds the installer, verifies that `latest.yml` points to the installer and blockmap actually produced, and publishes the GitHub Release.
 
 Further pushes with the same version do not create another release. Increment the version in `package.json` for the next release. The workflow can also be run manually from `main` to finish or repair a release whose tag already exists. This workflow does not build Android APKs.
 

@@ -104,7 +104,16 @@ export const AppContent: React.FC = () => {
   }
 
   const handleDownloadUpdate = (): void => {
-    window.electronAPI?.downloadUpdate?.().catch(() => {})
+    const download = window.electronAPI?.downloadUpdate?.()
+    if (!download) return
+
+    void download.catch((error: unknown) => {
+      setUpdateStatus({
+        state: 'error',
+        currentVersion: appVersion,
+        message: error instanceof Error ? error.message : 'Gagal mengunduh pembaruan.'
+      })
+    })
   }
 
   const handleQuitAndInstall = (): void => {

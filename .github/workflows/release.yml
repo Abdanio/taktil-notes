@@ -159,7 +159,35 @@ jobs:
             throw 'No latest.yml updater manifest was produced.'
           }
 
+          $manifest = Get-Content (Join-Path 'dist' 'latest.yml') -Raw
+          $pathMatch = [regex]::Match($manifest, '(?m)^path:\s*(?<path>.+?)\s*$')
+          $urlMatch = [regex]::Match($manifest, '(?m)^\s*-\s+url:\s*(?<url>\S+)\s*$')
+          if (-not $pathMatch.Success -or -not $urlMatch.Success) {
+            throw 'The latest.yml updater manifest is missing its installer path or URL.'
+          }
+
+          $installerName = $pathMatch.Groups['path'].Value.Trim().Trim('"')
+          $urlName = $urlMatch.Groups['url'].Value.Trim().Trim('"')
+          if ($installerName -ne $urlName -or [IO.Path]::GetFileName($installerName) -ne $installerName) {
+            throw 'The latest.yml updater installer path and URL do not match a valid asset filename.'
+          }
+
+          $installerPath = Join-Path 'dist' $installerName
+          if (-not (Test-Path -LiteralPath $installerPath -PathType Leaf)) {
+            throw "Updater manifest points to missing installer '$installerName'."
+          }
+
+          $sizeMatch = [regex]::Match($manifest, '(?m)^\s+size:\s*(?<size>\d+)\s*$')
+          if (-not $sizeMatch.Success -or [int64]$sizeMatch.Groups['size'].Value -ne (Get-Item -LiteralPath $installerPath).Length) {
+            throw "Updater manifest size does not match installer '$installerName'."
+          }
+
+          if (-not (Test-Path -LiteralPath "$installerPath.blockmap" -PathType Leaf)) {
+            throw "Updater blockmap for '$installerName' is missing."
+          }
+
           $assets | ForEach-Object { Write-Host "Release asset: $($_.Name)" }
+          Write-Host "Updater manifest installer: $installerName"
 
       - name: Create or Reuse Git Tag
         if: steps.release-meta.outputs.needs-release == 'true'
