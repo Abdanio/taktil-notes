@@ -6,8 +6,6 @@ import {
   PushPinSlash,
   Trash,
   ArrowCounterClockwise,
-  Minus,
-  Square,
   X,
   Eye,
   PencilSimple,
@@ -89,7 +87,6 @@ export const Editor: React.FC<EditorProps> = ({ onOpenMarkdownGuide }) => {
   const [vaultConfirmInput, setVaultConfirmInput] = useState('')
   const [vaultUnlockInput, setVaultUnlockInput] = useState('')
   const [isVaultSubmitting, setIsVaultSubmitting] = useState(false)
-  const [isMaximized, setIsMaximized] = useState(false)
   const [isFullScreen, setIsFullScreen] = useState(false)
   const [wikiQuery, setWikiQuery] = useState<string | null>(null)
   const [wikiCursorPos, setWikiCursorPos] = useState<number | null>(null)
@@ -111,11 +108,9 @@ export const Editor: React.FC<EditorProps> = ({ onOpenMarkdownGuide }) => {
   // Track window state changes in real time
   useEffect(() => {
     if (window.electronAPI) {
-      window.electronAPI.isMaximized().then(setIsMaximized)
       window.electronAPI.isFullScreen().then(setIsFullScreen)
 
       const cleanup = window.electronAPI.onWindowStateChanged((state) => {
-        setIsMaximized(state.isMaximized)
         setIsFullScreen(state.isFullScreen)
       })
       return cleanup
@@ -123,27 +118,11 @@ export const Editor: React.FC<EditorProps> = ({ onOpenMarkdownGuide }) => {
     return undefined
   }, [])
 
-  // Window Controls
-  const handleMinimize = (): void => {
-    window.electronAPI?.minimize()
-  }
-
-  const handleMaximize = async (): Promise<void> => {
-    if (window.electronAPI) {
-      const state = await window.electronAPI.maximize()
-      setIsMaximized(state)
-    }
-  }
-
   const handleToggleFullScreen = async (): Promise<void> => {
     if (window.electronAPI) {
       const state = await window.electronAPI.toggleFullScreen()
       setIsFullScreen(state)
     }
-  }
-
-  const handleClose = (): void => {
-    window.electronAPI?.close()
   }
 
   const handleUnlockVault = async (): Promise<void> => {
@@ -193,47 +172,13 @@ export const Editor: React.FC<EditorProps> = ({ onOpenMarkdownGuide }) => {
     return (
       <div className="flex-1 h-full flex flex-col bg-paper-canvas select-none">
         {/* Top Window Drag Header */}
-        <div className="h-10 app-drag-region flex items-center justify-between px-3 border-b border-paper-border/50">
+        <div className="h-10 app-drag-region flex items-center px-3 border-b border-paper-border/50">
           <button
             onClick={toggleSidebar}
             className="app-no-drag p-1 text-ink-secondary hover:text-ink-primary rounded"
           >
             <SidebarIcon size={16} />
           </button>
-          <div className="app-no-drag flex items-center gap-1">
-            <button
-              onClick={handleMinimize}
-              title="Kecilkan"
-              className="w-8 h-8 flex items-center justify-center text-ink-secondary hover:bg-paper-hover rounded-lg transition-colors cursor-pointer"
-            >
-              <Minus size={14} weight="bold" />
-            </button>
-            <button
-              onClick={handleMaximize}
-              title={isMaximized ? 'Pulihkan' : 'Perbesar Jendela'}
-              className="w-8 h-8 flex items-center justify-center text-ink-secondary hover:bg-paper-hover rounded-lg transition-colors cursor-pointer"
-            >
-              <Square size={13} weight={isMaximized ? 'fill' : 'bold'} />
-            </button>
-            <button
-              onClick={handleToggleFullScreen}
-              title={isFullScreen ? 'Keluar Layar Penuh' : 'Layar Penuh (Fullscreen)'}
-              className="w-8 h-8 flex items-center justify-center text-ink-secondary hover:bg-paper-hover rounded-lg transition-colors cursor-pointer"
-            >
-              {isFullScreen ? (
-                <CornersIn size={14} weight="bold" />
-              ) : (
-                <CornersOut size={14} weight="bold" />
-              )}
-            </button>
-            <button
-              onClick={handleClose}
-              title="Tutup"
-              className="w-8 h-8 flex items-center justify-center text-ink-secondary hover:bg-red-500 hover:text-white rounded-lg transition-colors cursor-pointer"
-            >
-              <X size={14} weight="bold" />
-            </button>
-          </div>
         </div>
         <div className="flex-1 flex items-center justify-center text-xs text-ink-muted">
           Pilih atau buat catatan baru untuk mulai menulis.
@@ -821,7 +766,7 @@ export const Editor: React.FC<EditorProps> = ({ onOpenMarkdownGuide }) => {
           {/* Encrypted Vault Button */}
           <div className="relative">
             {activeNote.isEncrypted ? (
-              unlockedNotes[activeNote.id] ? (
+              unlockedNotes[activeNote.id] !== undefined ? (
                 <button
                   onClick={() => setIsVaultMenuOpen(!isVaultMenuOpen)}
                   title="Catatan Terenkripsi (Terbuka) — Klik untuk opsi brankas"
@@ -852,7 +797,9 @@ export const Editor: React.FC<EditorProps> = ({ onOpenMarkdownGuide }) => {
               </button>
             )}
 
-            {isVaultMenuOpen && activeNote.isEncrypted && unlockedNotes[activeNote.id] && (
+            {isVaultMenuOpen &&
+              activeNote.isEncrypted &&
+              unlockedNotes[activeNote.id] !== undefined && (
               <div className="absolute right-0 top-9 w-52 bg-paper-card border border-paper-border rounded-xl p-2 shadow-2xl z-50 text-xs space-y-1">
                 <div className="px-2 py-1 text-[11px] font-semibold text-ink-muted border-b border-paper-border/60 mb-1 flex items-center justify-between">
                   <span>Brankas Catatan</span>
@@ -913,22 +860,8 @@ export const Editor: React.FC<EditorProps> = ({ onOpenMarkdownGuide }) => {
             </button>
           )}
 
-          {/* Window Control Buttons */}
+          {/* Fullscreen toggle; standard window buttons are provided by the native frame. */}
           <div className="flex items-center pl-1 border-l border-paper-border/60 ml-1">
-            <button
-              onClick={handleMinimize}
-              title="Kecilkan"
-              className="w-8 h-8 rounded-lg text-ink-secondary hover:text-ink-primary hover:bg-paper-hover flex items-center justify-center transition-colors cursor-pointer"
-            >
-              <Minus size={14} weight="bold" />
-            </button>
-            <button
-              onClick={handleMaximize}
-              title={isMaximized ? 'Pulihkan Jendela' : 'Perbesar Jendela'}
-              className="w-8 h-8 rounded-lg text-ink-secondary hover:text-ink-primary hover:bg-paper-hover flex items-center justify-center transition-colors cursor-pointer"
-            >
-              <Square size={13} weight={isMaximized ? 'fill' : 'bold'} />
-            </button>
             <button
               onClick={handleToggleFullScreen}
               title={isFullScreen ? 'Keluar Layar Penuh' : 'Layar Penuh (Fullscreen)'}
@@ -939,13 +872,6 @@ export const Editor: React.FC<EditorProps> = ({ onOpenMarkdownGuide }) => {
               ) : (
                 <CornersOut size={14} weight="bold" />
               )}
-            </button>
-            <button
-              onClick={handleClose}
-              title="Tutup"
-              className="w-8 h-8 rounded-lg text-ink-secondary hover:text-white hover:bg-red-500 flex items-center justify-center transition-colors cursor-pointer"
-            >
-              <X size={14} weight="bold" />
             </button>
           </div>
         </div>
@@ -982,7 +908,7 @@ export const Editor: React.FC<EditorProps> = ({ onOpenMarkdownGuide }) => {
           </div>
 
           {/* Editor Body or Locked Vault Screen */}
-          {activeNote.isEncrypted && !unlockedNotes[activeNote.id] ? (
+          {activeNote.isEncrypted && unlockedNotes[activeNote.id] === undefined ? (
             <div className="flex flex-col items-center justify-center p-8 text-center my-auto min-h-[380px] bg-paper-card/40 rounded-2xl border border-paper-border/80 shadow-xs">
               <div className="w-16 h-16 rounded-2xl bg-accent/10 border border-accent/20 flex items-center justify-center text-accent mb-4 shadow-sm">
                 <LockKey size={32} weight="duotone" />
@@ -1073,7 +999,7 @@ export const Editor: React.FC<EditorProps> = ({ onOpenMarkdownGuide }) => {
                   onKeyDown={handleTextareaKeyDown}
                   disabled={activeNote.isTrash}
                   placeholder="Ketik markdown..."
-                  className="w-full bg-paper-card/50 p-4 rounded-xl border border-paper-border text-xs leading-relaxed text-ink-primary font-mono outline-none focus:border-accent resize-y min-h-[180px]"
+                  className="w-full min-w-0 max-w-full bg-paper-card p-4 rounded-xl border border-paper-border text-xs leading-relaxed text-ink-primary placeholder:text-ink-muted font-mono outline-none focus:border-accent resize-y min-h-[180px]"
                 />
               </div>
             </div>

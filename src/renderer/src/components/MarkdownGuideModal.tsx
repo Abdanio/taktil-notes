@@ -127,7 +127,7 @@ export const MarkdownGuideModal: React.FC<MarkdownGuideModalProps> = ({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 15 }}
             transition={{ type: 'spring', stiffness: 350, damping: 25 }}
-            className="relative w-full max-w-2xl bg-paper-card border border-paper-border rounded-2xl shadow-2xl z-10 flex flex-col max-h-[85vh] overflow-hidden select-none"
+            className="relative w-full max-w-2xl min-w-0 bg-paper-card border border-paper-border rounded-2xl shadow-2xl z-10 flex flex-col max-h-[85vh] overflow-hidden select-none"
           >
             {/* Header */}
             <div className="flex items-center justify-between p-5 border-b border-paper-border shrink-0 bg-paper-card">
@@ -154,23 +154,23 @@ export const MarkdownGuideModal: React.FC<MarkdownGuideModalProps> = ({
             </div>
 
             {/* Content List */}
-            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+            <div className="min-h-0 flex-1 overflow-y-auto p-5 space-y-4">
               {GUIDE_ITEMS.map((item, idx) => (
                 <div
                   key={idx}
-                  className="p-4 rounded-xl border border-paper-border bg-paper-canvas/50 hover:border-accent/40 transition-colors"
+                  className="min-w-0 p-4 rounded-xl border border-paper-border bg-paper-canvas hover:border-accent/40 transition-colors"
                 >
-                  <div className="flex items-start justify-between gap-3 mb-2">
-                    <div>
+                  <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 mb-2">
+                    <div className="min-w-0 flex-1">
                       <h4 className="font-heading text-sm font-semibold text-ink-primary">
                         {item.title}
                       </h4>
-                      <p className="text-xs text-ink-secondary font-body mt-0.5">
+                      <p className="text-xs text-ink-secondary font-body mt-0.5 break-words [overflow-wrap:anywhere]">
                         {item.description}
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
                       <button
                         onClick={() => handleCopy(item.syntax, idx)}
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium text-ink-secondary hover:text-ink-primary bg-paper-card border border-paper-border hover:bg-paper-hover transition-colors"
@@ -203,7 +203,7 @@ export const MarkdownGuideModal: React.FC<MarkdownGuideModalProps> = ({
                   </div>
 
                   {/* Code snippet display */}
-                  <div className="mt-2.5 p-2.5 rounded-lg bg-paper-sidebar border border-paper-border/60 font-code text-xs text-ink-primary overflow-x-auto whitespace-pre-wrap leading-relaxed">
+                  <div className="mt-2.5 min-w-0 max-w-full p-2.5 rounded-lg bg-paper-sidebar border border-paper-border font-code text-xs text-ink-primary overflow-x-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-relaxed">
                     {item.syntax}
                   </div>
                 </div>
@@ -211,8 +211,8 @@ export const MarkdownGuideModal: React.FC<MarkdownGuideModalProps> = ({
             </div>
 
             {/* Footer */}
-            <div className="p-3.5 border-t border-paper-border bg-paper-sidebar/60 flex items-center justify-between text-xs text-ink-muted shrink-0">
-              <span>Klik <strong>Sisipkan</strong> untuk langsung menambahkan ke catatan yang sedang dibuka</span>
+            <div className="p-3.5 border-t border-paper-border bg-paper-sidebar flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted shrink-0">
+              <span className="min-w-0 break-words">Klik <strong>Sisipkan</strong> untuk langsung menambahkan ke catatan yang sedang dibuka</span>
               <kbd className="kbd-keycap text-[10px]">Esc untuk tutup</kbd>
             </div>
           </motion.div>

@@ -34,9 +34,9 @@ export const NoteCard: React.FC<NoteCardProps> = ({
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const [isIconPickerOpen, setIsIconPickerOpen] = useState(false)
 
-  const isLocked = Boolean(note.isEncrypted && !unlockedNotes[note.id])
+  const isLocked = Boolean(note.isEncrypted && unlockedNotes[note.id] === undefined)
   const previewText = isLocked
-    ? '🔒 Catatan Terkunci — Masukkan kata sandi brankas untuk membuka'
+    ? 'Catatan terkunci — Masukkan kata sandi brankas untuk membuka'
     : extractPreview(note.content || (unlockedNotes[note.id] ?? ''))
 
   return (

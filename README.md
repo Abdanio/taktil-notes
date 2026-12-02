@@ -166,6 +166,8 @@ The release workflow runs on pushes to `main` and builds Windows installers. To 
 
 Further pushes with the same version do not create another release. Increment the version in `package.json` for the next release. The workflow can also be run manually from `main` to finish or repair a release whose tag already exists. This workflow does not build Android APKs.
 
+Windows installers are not code-signed by default, so Windows SmartScreen may show an "unknown publisher" warning. Removing that warning requires a trusted Authenticode code-signing certificate configured securely in the release workflow; signing alone may not immediately establish enough publisher reputation to suppress every warning.
+
 ---
 
 ## ⌨️ Keyboard Shortcuts

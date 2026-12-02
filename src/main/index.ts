@@ -84,8 +84,6 @@ async function createWindow(): Promise<BrowserWindow> {
     minWidth: 960,
     minHeight: 640,
     show: false,
-    frame: false,
-    titleBarStyle: 'hidden',
     backgroundColor: initialBg,
     alwaysOnTop: initialConfig.alwaysOnTop,
     autoHideMenuBar: true,
