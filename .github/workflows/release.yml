@@ -64,12 +64,12 @@ jobs:
             $tagCommit = $tagCommit.Trim()
           }
 
-          $releaseResponse = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$tag" 2>&1
+          $releaseResponse = gh release view $tag --json databaseId,isDraft,assets 2>&1
           $releaseExitCode = $LASTEXITCODE
           $release = $null
           if ($releaseExitCode -eq 0) {
             $release = ($releaseResponse -join "`n") | ConvertFrom-Json
-          } elseif (($releaseResponse -join "`n") -notmatch 'HTTP 404|Not Found') {
+          } elseif (($releaseResponse -join "`n") -notmatch 'HTTP 404|Not Found|release not found') {
             throw "Could not check GitHub Release '$tag': $($releaseResponse -join "`n")"
           }
 
@@ -84,7 +84,7 @@ jobs:
           $hasInstaller = @($completeAssets | Where-Object { $_ -match '\.exe$' }).Count -gt 0
           $hasUpdaterManifest = $completeAssets -contains 'latest.yml'
           $hasBlockmap = @($completeAssets | Where-Object { $_ -match '\.blockmap$' }).Count -gt 0
-          $releaseIsComplete = $release -and -not $release.draft -and $hasInstaller -and $hasUpdaterManifest -and $hasBlockmap
+          $releaseIsComplete = $release -and -not $release.isDraft -and $hasInstaller -and $hasUpdaterManifest -and $hasBlockmap
 
           if ($releaseIsComplete) {
             "needs-release=false" >> $env:GITHUB_OUTPUT
@@ -98,8 +98,7 @@ jobs:
           "needs-release=true" >> $env:GITHUB_OUTPUT
           "source-sha=$sourceSha" >> $env:GITHUB_OUTPUT
           "tag-exists=$($tagExists.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
-          "release-id=$([string]$release.id)" >> $env:GITHUB_OUTPUT
-          "release-draft=$([string]$release.draft)" >> $env:GITHUB_OUTPUT
+          "release-id=$([string]$release.databaseId)" >> $env:GITHUB_OUTPUT
           Write-Host "Release '$tag' needs to be created or repaired from commit $sourceSha."
           $global:LASTEXITCODE = 0
 
@@ -231,11 +230,11 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $false
           $releaseId = $env:RELEASE_ID
           if (-not $releaseId) {
-            $release = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$env:RELEASE_TAG" | ConvertFrom-Json
+            $release = gh release view $env:RELEASE_TAG --json databaseId | ConvertFrom-Json
             if ($LASTEXITCODE -ne 0) {
               throw "Could not retrieve release '$env:RELEASE_TAG' after asset upload."
             }
-            $releaseId = [string]$release.id
+            $releaseId = [string]$release.databaseId
           }
 
           gh api --method PATCH "repos/$env:GITHUB_REPOSITORY/releases/$releaseId" -F draft=false | Out-Null
