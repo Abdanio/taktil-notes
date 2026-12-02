@@ -2,6 +2,8 @@ name: Release Installer
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
   workflow_dispatch:
@@ -9,32 +11,250 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.repository }}
+  cancel-in-progress: false
+
 jobs:
   release:
-    name: Build & Release (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      matrix:
-        os: [windows-latest]
-        # Bisa ditambahkan macos-latest dan ubuntu-latest jika ingin multi-platform
+    name: Build & Release (windows-latest)
+    runs-on: windows-latest
 
     steps:
-      - name: Checkout Repository
+      - name: Checkout Trigger Commit
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine Release Version and Check Existing Release
+        id: release-meta
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $env:GITHUB_REF -ne 'refs/heads/main' -and $env:GITHUB_REF -notmatch '^refs/tags/v') {
+            throw 'Run this workflow from main or a v* tag.'
+          }
+
+          $package = Get-Content package.json -Raw | ConvertFrom-Json
+          $version = [string]$package.version
+          if ($version -notmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$') {
+            throw "Expected a stable semantic version (x.y.z) in package.json, got '$version'."
+          }
+
+          $tag = "v$version"
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+
+          git fetch origin --tags
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Could not fetch remote tags.'
+          }
+
+          $tagExists = (git tag --list $tag) -contains $tag
+          $tagCommit = ''
+          if ($tagExists) {
+            $tagCommit = [string](git rev-parse --verify "refs/tags/$tag^{commit}")
+            if ($LASTEXITCODE -ne 0) {
+              throw "Could not resolve existing tag '$tag'."
+            }
+            $tagCommit = $tagCommit.Trim()
+          }
+
+          $releaseResponse = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$tag" 2>&1
+          $releaseExitCode = $LASTEXITCODE
+          $release = $null
+          if ($releaseExitCode -eq 0) {
+            $release = ($releaseResponse -join "`n") | ConvertFrom-Json
+          } elseif (($releaseResponse -join "`n") -notmatch 'HTTP 404|Not Found') {
+            throw "Could not check GitHub Release '$tag': $($releaseResponse -join "`n")"
+          }
+
+          if ($release -and -not $tagExists) {
+            throw "GitHub Release '$tag' exists but its git tag is missing. Restore the tag before retrying."
+          }
+
+          $completeAssets = @()
+          if ($release) {
+            $completeAssets = @($release.assets | ForEach-Object { $_.name })
+          }
+          $hasInstaller = @($completeAssets | Where-Object { $_ -match '\.exe$' }).Count -gt 0
+          $hasUpdaterManifest = $completeAssets -contains 'latest.yml'
+          $hasBlockmap = @($completeAssets | Where-Object { $_ -match '\.blockmap$' }).Count -gt 0
+          $releaseIsComplete = $release -and -not $release.draft -and $hasInstaller -and $hasUpdaterManifest -and $hasBlockmap
+
+          if ($releaseIsComplete) {
+            "needs-release=false" >> $env:GITHUB_OUTPUT
+            "source-sha=$tagCommit" >> $env:GITHUB_OUTPUT
+            Write-Host "Release '$tag' is already published with installer and updater assets; nothing to do."
+            $global:LASTEXITCODE = 0
+            exit 0
+          }
+
+          $sourceSha = if ($tagExists) { $tagCommit } else { $env:GITHUB_SHA }
+          "needs-release=true" >> $env:GITHUB_OUTPUT
+          "source-sha=$sourceSha" >> $env:GITHUB_OUTPUT
+          "tag-exists=$($tagExists.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "release-id=$([string]$release.id)" >> $env:GITHUB_OUTPUT
+          "release-draft=$([string]$release.draft)" >> $env:GITHUB_OUTPUT
+          Write-Host "Release '$tag' needs to be created or repaired from commit $sourceSha."
+          $global:LASTEXITCODE = 0
+
+      - name: Checkout Release Commit
+        if: steps.release-meta.outputs.needs-release == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.release-meta.outputs.source-sha }}
+          fetch-depth: 0
+
+      - name: Verify Version at Release Commit
+        if: steps.release-meta.outputs.needs-release == 'true'
+        shell: pwsh
+        env:
+          EXPECTED_VERSION: ${{ steps.release-meta.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $actualVersion = [string](Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($actualVersion -ne $env:EXPECTED_VERSION) {
+            throw "Release commit has version '$actualVersion', expected '$env:EXPECTED_VERSION'."
+          }
 
       - name: Setup Node.js
+        if: steps.release-meta.outputs.needs-release == 'true'
         uses: actions/setup-node@v4
         with:
-          node-version: 20
-          cache: 'npm'
+          node-version: 22
+          cache: npm
 
       - name: Install Dependencies
+        if: steps.release-meta.outputs.needs-release == 'true'
         run: npm ci
 
       - name: Compile and Bundle Project
+        if: steps.release-meta.outputs.needs-release == 'true'
         run: npm run build
 
-      - name: Build Installer and Upload to GitHub Releases
+      - name: Build Windows Installer
+        if: steps.release-meta.outputs.needs-release == 'true'
+        run: npx electron-builder --win --publish never
+
+      - name: Verify Release Assets
+        if: steps.release-meta.outputs.needs-release == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $assets = @(Get-ChildItem dist -File | Where-Object {
+            $_.Name -match '\.exe$|\.blockmap$' -or $_.Name -eq 'latest.yml'
+          })
+
+          if (@($assets | Where-Object { $_.Name -match '\.exe$' }).Count -eq 0) {
+            throw 'No Windows installer (.exe) was produced.'
+          }
+          if (@($assets | Where-Object { $_.Name -match '\.blockmap$' }).Count -eq 0) {
+            throw 'No updater blockmap was produced.'
+          }
+          if (@($assets | Where-Object { $_.Name -eq 'latest.yml' }).Count -eq 0) {
+            throw 'No latest.yml updater manifest was produced.'
+          }
+
+          $assets | ForEach-Object { Write-Host "Release asset: $($_.Name)" }
+
+      - name: Create or Reuse Git Tag
+        if: steps.release-meta.outputs.needs-release == 'true'
+        shell: pwsh
         env:
+          RELEASE_TAG: ${{ steps.release-meta.outputs.tag }}
+          TAG_EXISTS: ${{ steps.release-meta.outputs.tag-exists }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          if ($env:TAG_EXISTS -ne 'true') {
+            git tag -a $env:RELEASE_TAG -m "Release $env:RELEASE_TAG" $env:GITHUB_SHA
+            if ($LASTEXITCODE -ne 0) {
+              throw "Could not create tag '$env:RELEASE_TAG'."
+            }
+            git push origin "refs/tags/$env:RELEASE_TAG"
+            if ($LASTEXITCODE -ne 0) {
+              throw "Could not push tag '$env:RELEASE_TAG'."
+            }
+          } else {
+            Write-Host "Reusing existing immutable tag '$env:RELEASE_TAG'."
+          }
+          $global:LASTEXITCODE = 0
+
+      - name: Create Draft Release if Missing
+        if: steps.release-meta.outputs.needs-release == 'true' && steps.release-meta.outputs.release-id == ''
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.release-meta.outputs.tag }}
+          RELEASE_VERSION: ${{ steps.release-meta.outputs.version }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx electron-builder --win --publish always
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          gh release create $env:RELEASE_TAG --draft --title "Taktil Notes $env:RELEASE_VERSION" --generate-notes
+          if ($LASTEXITCODE -ne 0) {
+            throw "Could not create draft release '$env:RELEASE_TAG'."
+          }
+          $global:LASTEXITCODE = 0
+
+      - name: Upload Installer and Updater Assets
+        if: steps.release-meta.outputs.needs-release == 'true'
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.release-meta.outputs.tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $assets = @(Get-ChildItem dist -File | Where-Object {
+            $_.Name -match '\.exe$|\.blockmap$' -or $_.Name -eq 'latest.yml'
+          } | ForEach-Object { $_.FullName })
+
+          gh release upload $env:RELEASE_TAG @assets --clobber
+          if ($LASTEXITCODE -ne 0) {
+            throw "Could not upload assets to release '$env:RELEASE_TAG'."
+          }
+          $global:LASTEXITCODE = 0
+
+      - name: Publish and Verify GitHub Release
+        if: steps.release-meta.outputs.needs-release == 'true'
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.release-meta.outputs.tag }}
+          RELEASE_ID: ${{ steps.release-meta.outputs.release-id }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $releaseId = $env:RELEASE_ID
+          if (-not $releaseId) {
+            $release = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$env:RELEASE_TAG" | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0) {
+              throw "Could not retrieve release '$env:RELEASE_TAG' after asset upload."
+            }
+            $releaseId = [string]$release.id
+          }
+
+          gh api --method PATCH "repos/$env:GITHUB_REPOSITORY/releases/$releaseId" -F draft=false | Out-Null
+          if ($LASTEXITCODE -ne 0) {
+            throw "Could not publish release '$env:RELEASE_TAG'."
+          }
+
+          $publishedRelease = gh api "repos/$env:GITHUB_REPOSITORY/releases/$releaseId" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) {
+            throw "Could not verify release '$env:RELEASE_TAG'."
+          }
+
+          $publishedAssets = @($publishedRelease.assets | ForEach-Object { $_.name })
+          if ($publishedRelease.draft -or
+              @($publishedAssets | Where-Object { $_ -match '\.exe$' }).Count -eq 0 -or
+              $publishedAssets -notcontains 'latest.yml' -or
+              @($publishedAssets | Where-Object { $_ -match '\.blockmap$' }).Count -eq 0) {
+            throw "Release '$env:RELEASE_TAG' is not published with all required installer and updater assets."
+          }
+
+          Write-Host "Published release '$env:RELEASE_TAG' with installer, latest.yml, and blockmap."
+          $global:LASTEXITCODE = 0
