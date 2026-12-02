@@ -1,6 +1,11 @@
 import { app, BrowserWindow, ipcMain, shell } from 'electron'
-import { autoUpdater } from 'electron-updater'
+import { createRequire } from 'module'
 import https from 'https'
+
+const electronUpdater: typeof import('electron-updater') = createRequire(import.meta.url)(
+  'electron-updater'
+)
+const { autoUpdater } = electronUpdater
 
 export interface UpdateStatus {
   state: 'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error'
