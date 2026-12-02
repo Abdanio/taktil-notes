@@ -168,6 +168,12 @@ Further pushes with the same version do not create another release. Increment th
 
 Windows installers are not code-signed by default, so Windows SmartScreen may show an "unknown publisher" warning. Removing that warning requires a trusted Authenticode code-signing certificate configured securely in the release workflow; signing alone may not immediately establish enough publisher reputation to suppress every warning.
 
+### GitHub Pages Landing Page
+
+The `pages` workflow deploys `landing-page.html` as the site homepage and at `/landing-page.html` whenever changes are pushed to `main`. The page loads the latest stable version and published release assets from the GitHub Releases API; Windows installer buttons link directly to the release asset downloads.
+
+The GitHub Pages site is available at <https://abdanio.github.io/taktil-notes/>.
+
 ---
 
 ## ⌨️ Keyboard Shortcuts
