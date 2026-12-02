@@ -171,6 +171,14 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $false
           if ($env:TAG_EXISTS -ne 'true') {
+            git config user.name "github-actions[bot]"
+            if ($LASTEXITCODE -ne 0) {
+              throw 'Could not configure the tag author name.'
+            }
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            if ($LASTEXITCODE -ne 0) {
+              throw 'Could not configure the tag author email.'
+            }
             git tag -a $env:RELEASE_TAG -m "Release $env:RELEASE_TAG" $env:GITHUB_SHA
             if ($LASTEXITCODE -ne 0) {
               throw "Could not create tag '$env:RELEASE_TAG'."
